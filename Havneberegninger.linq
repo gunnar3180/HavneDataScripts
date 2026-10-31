@@ -2089,35 +2089,24 @@ public class StyreWebExport : HavneData
 				{
 					if (BatPlasser.TryGetValue(plassId, out var batPlass))
 					{
-						if (DateTime.TryParse(tilDato, out var sluttDato))
+						if (DateTime.TryParse(tilDato, out var sluttDato) && sluttDato > DateTime.Now || string.IsNullOrEmpty(tilDato))
 						{
-							if (sluttDato > DateTime.Now)
+							batPlass.Leier = leier;
+							
+							if (DateTime.TryParse(utleidFra, out var startDato))
 							{
-								batPlass.Leier = leier;
-								
-								if (DateTime.TryParse(utleidFra, out var startDato))
-								{
-									batPlass.UtLeidFra = startDato;
-								}
+								batPlass.UtLeidFra = startDato;
+							}
 
-								if (!(batPlass.SesongPlass
-										|| batPlass.FramleiePlass
-										|| batPlass.UngdomsPlass
-										|| batPlass.JollePlass
-										|| batPlass.LanePlass))
-								{
-									Console.WriteLine($"Plass {plassId} framleid, feil plasstype");
-								}
+							if (!(batPlass.SesongPlass
+									|| batPlass.FramleiePlass
+									|| batPlass.UngdomsPlass
+									|| batPlass.JollePlass
+									|| batPlass.LanePlass))
+							{
+								Console.WriteLine($"Plass {plassId} framleid, feil plasstype");
 							}
 						}
-						else
-						{
-							Console.WriteLine($"Plass {plassId} framleie, mangler sluttdato");
-						}
-					}
-					else
-					{
-						//Console.WriteLine($"Plass \"{plassId}\" framleid, finnes ikke i marina");
 					}
 				}
 				else
