@@ -2215,7 +2215,6 @@ public class StyreWebExport : HavneData
 					if (!ParseDate(dato, out var fraTid))
 					{
 						FeilListe.Add($"Søker {navn} har ugyldig starttid {dato}");
-						//Console.WriteLine($"Søker {navn} har ugyldig starttid {dato}");
 						continue;
 					}
 
@@ -2223,8 +2222,7 @@ public class StyreWebExport : HavneData
 					var felt = kommentar.Split(';', '/');
 					if (felt.Length < 5)
 					{
-						FeilListe.Add($"Venteliste: {navn} har ugyldig beskrivelse (\"kommentar\") {kommentar}");
-						//Console.WriteLine($"Søker {navn} har ugyldig beskrivelse (\"kommentar\") {kommentar}");
+						FeilListe.Add($"Venteliste: {navn} har ugyldig beskrivelse (kommentar): \"{kommentar}\"");
 						continue;
 					}
 
@@ -2246,7 +2244,7 @@ public class StyreWebExport : HavneData
 					}
 					catch (Exception ex)
 					{
-						FeilListe.Add($"Venteliste: {navn} har ugyldig beskrivelse (\"kommentar\") {kommentar}");
+						FeilListe.Add($"Venteliste: {navn} har ugyldig beskrivelse (kommentar): \"{kommentar}\"");
 					}
 				}
 			}
@@ -2287,7 +2285,6 @@ public class StyreWebExport : HavneData
 					if (felt.Length != 3)
 					{
 						FeilListe.Add($"Innskuddeier {navn} har ugyldig beskrivelse (\"kommentar\") {kommentar}");
-						//Console.WriteLine($"Innskuddeier {navn} har ugyldig beskrivelse (\"kommentar\") {kommentar}");
 						continue;
 					}
 
@@ -2339,9 +2336,9 @@ public class StyreWebExport : HavneData
 
 	private string GetPlassId(string v2)
 	{
-		if (v2.Length == 5)
+		if (v2.Length >= 5)
 		{
-			return v2.Substring(1);
+			return v2.Substring(1).Trim('(', ')');
 		}
 		
 		return null;
