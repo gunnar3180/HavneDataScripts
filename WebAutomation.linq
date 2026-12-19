@@ -57,7 +57,10 @@ public static async Task Go()
 
 	using (var playwright = await Playwright.CreateAsync())
 	{
-		var browser = await playwright.Chromium.LaunchAsync();
+		var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
+		{
+			//Headless = false
+		});
 		var page = await browser.NewPageAsync();
 		Console.Write("Logger inn på StyreWeb...");
 		await page.GotoAsync(loginUrl);
@@ -67,32 +70,13 @@ public static async Task Go()
 		await page.WaitForURLAsync(new Regex($"{baseUrl}.*"));
 		Console.WriteLine("Logget inn");
 
-		// Do the job
-		var swFritaksGrupper = new List<string>
-		{
-			"Styre",
-			"Havneutvalget",
-			"Revisorer",
-			"Valgkomite",
-			"Elektrikergruppa",
-			"Diverse verv",
-			"Omsøkt vaktfritak",
-		};
-
-		await DownloadMarina(page, marinaUrl, downloadFolder);
-		await DownloadFramleie(page, framleieUrl, downloadFolder);
-		await DownloadMedlemmer(page, medlemmerUrl, downloadFolder);
-		await DownloadGruppering(page, grupperingUrl, downloadFolder, "Venteliste");
-		await DownloadGruppering(page, grupperingUrl, downloadFolder, "Innskudd uten båt");
-		await DownloadGruppering(page, grupperingUrl, downloadFolder, "Aprilvakter-2026");
+		//await DownloadStuff(page);
 		
-		foreach (var gruppe in swFritaksGrupper)
-		{
-			await DownloadGruppering(page, grupperingUrl, downloadFolder, gruppe);
-		}
-
-		await DownloadDugnadsRegnskap(page, dugnadsUrl, downloadFolder);
+		//await LeggInnStromMalere(page);
 		
+		await LagStromRapport(page);
+		
+				
 		//await EndreBatplassStorrelser(page, marinaUrl);
 		//await EndreBatplassGrupper(page, marinaUrl);
 
@@ -128,6 +112,231 @@ public static async Task Go()
 		await page.ScreenshotAsync(new PageScreenshotOptions { Path = @"C:\MyLocal\Solviken\screenshot.png" });
 		await browser.DisposeAsync();
 	}
+}
+
+static async Task LagStromRapport(IPage page)
+{
+	var baseUrl = "https://solvikenbatforening.portal.styreweb.com/secure/";
+	var utstyrUrl = baseUrl + "Archive/Instruments.aspx";
+	await page.GotoAsync(utstyrUrl);
+
+	var downloadFolder = $@"C:\Users\{Environment.UserName}\Downloads";
+	var downloadFile = Path.Combine(downloadFolder, "Utstyr_-_m_beskrivelse.csv");
+	await page.Locator("#cboAction").SelectOptionAsync(new[] { "0-67" });
+	await VisRapportOgLastNed(page, downloadFile);
+	
+	using (var reader = new StreamReader(downloadFile))
+	{
+		Console.WriteLine("Måler ID  Plass  Avlest  Dato        Bruker");
+		reader.ReadLine();	// Header
+		string line;
+		//bool go = false;
+		while ((line = reader.ReadLine()) != null)
+		{
+			var columns = line.Split('\t');
+
+			if (columns[0] == "Strømmåler" && columns[3] != "Ledig")
+			{
+				var idString = columns[2];
+				var bruker = columns[3];
+				//if (bruker == "Anders Bergan")
+				//	go = true;
+				
+				//if (!go)
+				//	continue;
+					
+				var batPlass = columns[6].Substring(0, 4);
+				
+				await page.Locator("#LeftNavBar_txtSerieNr").FillAsync(idString);
+				await page.Locator("#LeftNavBar_txtSerieNr").PressAsync("Enter");
+				await page.GetByRole(AriaRole.Link).Filter(new LocatorFilterOptions() { HasTextRegex = new Regex("^$") }).First.ClickAsync();
+				await page.GetByRole(AriaRole.Link).Filter(new LocatorFilterOptions() { HasTextRegex = new Regex("^$") }).ClickAsync();
+				var startVerdi = (await page.Locator(".DetailsView-DataFieldWide").First.TextContentAsync()).Trim();
+				var startDato = (await page.Locator("#Main_detailMembersInstrument_ctl13 > .DetailsView-DataField").TextContentAsync()).Trim();
+				Console.WriteLine($"{idString, 8}  {batPlass, -5}  {startVerdi, 6}  {startDato}  {bruker}");
+				await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions() { Name = "<< Utstyr" }).ClickAsync();
+				await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions() { Name = "<< Utstyr" }).ClickAsync();
+			}
+		}
+	}
+}
+
+static async Task LeggInnStromMalere(IPage page)
+{
+	using (var reader = new StreamReader(@"C:\MyLocal\Solviken\FraStyreWeb\Strøm avlesing Solviken 2026.csv"))
+	{
+		reader.ReadLine();  // Pass header
+		string line;
+		while ((line = reader.ReadLine()) != null)
+		{
+			var columns = line.Split(';');
+			var malerId = columns[5];
+			if (int.TryParse(malerId, out var id))
+			{
+				//await LeggInnStromMaler(page, id, dato);
+				//Console.WriteLine($"Lagt inn strømmåler ID {malerId}");
+				var avlest_2026 = columns[14];
+				if (int.TryParse(avlest_2026, out var avlest))
+				{
+					var dato_2026 = columns[8];
+					if (!DateTime.TryParse(dato_2026, out var dato))
+					{
+						dato = DateTime.Parse("01.10.2026");
+					}
+
+					var bruker = $"{columns[3]} {columns[2]}";
+					var batPlass = columns[4];
+					//await LeverUtStromMaler(page, id, bruker, avlest, dato);
+					await LeggInnPlassSomBeskrivelse(page, id, batPlass);
+				}
+			}
+		}
+	}
+}
+
+static async Task LeggInnPlassSomBeskrivelse(IPage page, int id, string batPlass)
+{
+	Console.WriteLine($"Legger inn båtplass \"{batPlass}\" på måler id {id}");
+
+	var baseUrl = "https://solvikenbatforening.portal.styreweb.com/secure/";
+	var utstyrUrl = baseUrl + "Archive/Instruments.aspx";
+	await page.GotoAsync(utstyrUrl);
+
+	await page.Locator("#LeftNavBar_txtSerieNr").FillAsync(id.ToString());
+	await page.Locator("#LeftNavBar_txtSerieNr").PressAsync("Enter");
+	
+	await page.GetByRole(AriaRole.Link).Filter(new LocatorFilterOptions() { HasTextRegex = new Regex("^$") }).First.ClickAsync();
+	await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions() { Name = "Endre" }).ClickAsync();
+	await page.Locator("#Main_details_txtInstrumentName").FillAsync(batPlass);
+	await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions() { Name = "Lagre" }).ClickAsync();
+	//await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions() { Name = "<< Utstyr" }).ClickAsync();
+}
+
+static async Task LeverUtStromMaler(IPage page, int id, string bruker, int avlest, DateTime dato)
+{
+	Console.WriteLine($"Leverer ut strømmåler id {id} til {bruker} med verdi {avlest} pr {dato.ToString("d")}");
+
+	var baseUrl = "https://solvikenbatforening.portal.styreweb.com/secure/";
+	var utstyrUrl = baseUrl + "Archive/Instruments.aspx";
+	await page.GotoAsync(utstyrUrl);
+	
+	await page.Locator("#LeftNavBar_txtSerieNr").FillAsync(id.ToString());
+	await page.Locator("#LeftNavBar_txtSerieNr").PressAsync("Enter");
+	await page.GetByRole(AriaRole.Link).Filter(new LocatorFilterOptions() { HasTextRegex = new Regex("^$") }).First.ClickAsync();
+	await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions() { Name = "Lever ut" }).ClickAsync();
+
+	// Sett bruker
+	var medlemSelect = page.Locator("#Main_detailMembersInstrument_cboAccDebit");
+	await medlemSelect.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 5000 });
+	var medlemOptions = page.Locator("#Main_detailMembersInstrument_cboAccDebit option");
+
+	var options = await medlemOptions.AllInnerTextsAsync();
+	string label = options.First(o => o.StartsWith(bruker));
+	await medlemSelect.SelectOptionAsync(label);
+
+	await page.Locator("#Main_detailMembersInstrument_txtStartDate").FillAsync(dato.ToString("d"));
+	await page.Locator("#Main_detailMembersInstrument_txtCommentOut").FillAsync(avlest.ToString());
+	await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions() { Name = "Opprett" }).ClickAsync();
+	await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions() { Name = "<< Utstyr" }).ClickAsync();
+	await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions() { Name = "<< Utstyr" }).ClickAsync();
+}
+
+static async Task LeggInnStromMaler(IPage page, int malerId, DateTime registrert)
+{
+	var baseUrl = "https://solvikenbatforening.portal.styreweb.com/secure/";
+	var utstyrUrl = baseUrl + "Archive/Instruments.aspx";
+	await page.GotoAsync(utstyrUrl);
+
+	await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions() { Name = "Lag ny" }).ClickAsync();
+	await page.Locator("select[name=\"ctl00$Main$details$ctl04\"]").SelectOptionAsync(new[] { "373058" });
+	await page.Locator("#Main_details_txtSerialNumber").FillAsync(malerId.ToString());
+	await page.Locator("#Main_details_txtInstrumentShortName").FillAsync(GetSeries(malerId));
+	//await page.Locator("#Main_details_txtPrice").FillAsync("1234");
+	await page.Locator("#Main_details_ctl16").CheckAsync();
+	await page.Locator("#Main_details_txtOpenDate").FillAsync(registrert.ToString("d"));
+	await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions() { Name = "Opprett" }).ClickAsync();
+	await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions() { Name = "<< Utstyr" }).ClickAsync();
+	
+}
+
+static string GetSeries(int malerId)
+{
+	if (malerId < 6000)
+	{
+		return "Serie ?";
+	}
+
+	if (malerId >= 6000 && malerId <= 6505)
+	{
+		return "Serie A";
+	}
+
+	if (malerId < 13000)
+	{
+		return "Serie B";
+	}
+
+	if (malerId < 19000)
+	{
+		return "Serie C";
+	}
+
+	if (malerId < 23000)
+	{
+		return "Serie D";
+	}
+
+	if (malerId < 2000000)
+	{
+		return "Serie E";
+	}
+
+	if (malerId < 2500000)
+	{
+		return "Serie F";
+	}
+
+	if (malerId < 2600000)
+	{
+		return "Serie G";
+	}
+
+	return "Serie ?";
+}
+
+static async Task DownloadStuff(IPage page)
+{
+	var baseUrl = "https://solvikenbatforening.portal.styreweb.com/secure/";
+	var marinaUrl = baseUrl + "archive/marina.aspx";
+	var framleieUrl = baseUrl + "archive/marinasublet.aspx";
+	var medlemmerUrl = baseUrl + "Members.aspx";
+	var grupperingUrl = baseUrl + "Group.aspx?";
+	var dugnadsUrl = baseUrl + "VolunteerWork.aspx";
+	var downloadFolder = $@"C:\Users\{Environment.UserName}\Downloads";
+	var swFritaksGrupper = new List<string>
+	{
+		"Styre",
+		"Havneutvalget",
+		"Revisorer",
+		"Valgkomite",
+		"Elektrikergruppa",
+		"Diverse verv",
+		"Omsøkt vaktfritak",
+	};
+
+	await DownloadMarina(page, marinaUrl, downloadFolder);
+	await DownloadFramleie(page, framleieUrl, downloadFolder);
+	await DownloadMedlemmer(page, medlemmerUrl, downloadFolder);
+	await DownloadGruppering(page, grupperingUrl, downloadFolder, "Venteliste");
+	await DownloadGruppering(page, grupperingUrl, downloadFolder, "Innskudd uten båt");
+	await DownloadGruppering(page, grupperingUrl, downloadFolder, "Aprilvakter-2026");
+
+	foreach (var gruppe in swFritaksGrupper)
+	{
+		await DownloadGruppering(page, grupperingUrl, downloadFolder, gruppe);
+	}
+
+	await DownloadDugnadsRegnskap(page, dugnadsUrl, downloadFolder);
 }
 
 static async Task FixVareVariant(IPage page, string marinaUrl, string downloadFolder)
